@@ -9,7 +9,7 @@ class DON_info:
     is_zeromean = False
     @staticmethod
     def initialize(net_name, x_len, y_len, r=0.05, is_zeromean=False, device="cpu"):
-        DON_info.net = torch.load(net_name, map_location=device)
+        DON_info.net = torch.load(net_name, map_location=device, weights_only=False)
         DON_info.device = device
         DON_info.net.eval()
         torch.save(DON_info.net, net_name)
