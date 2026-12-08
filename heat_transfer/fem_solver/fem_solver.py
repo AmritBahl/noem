@@ -53,7 +53,7 @@ def solver(node, mesh, T_BC, T_nodeid, q_BC, q_nodeid, k=1, element_type='quad4'
     F[big_indices] = beta * np.array(T_BC)
 
     # Apply heat flux boundary conditions
-    if q_BC:
+    if len(q_BC):
         F[q_nodeid] += q_BC
 
     # Solve the linear system
