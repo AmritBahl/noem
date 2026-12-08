@@ -12,9 +12,13 @@ as visualization.plot_2d_diff_contourv2), and saves a figure and a table.
 Run from heat_transfer/ (needs deeponet.pth and fno.pth in that folder):
     PYTHONPATH=.. python single_hole_problem/compare_all.py
 
+Test cases: bc1, bc2 (from the original NOEM repo) and bc3-bc6 (make_test_bcs.py).
+None of them are used in training.
+
 Outputs (in single_hole_problem/results/):
-    comparison_all.png    fields and |error| maps, one row per boundary condition
-    comparison_table.md   error / max error / solve time table
+    comparison_<tag>.png    fields and |error| maps for one boundary condition
+    comparison_summary.png  bar chart of relative L2 error for all cases
+    comparison_table.md     error / max error / solve time table
 """
 import time
 
@@ -39,6 +43,15 @@ MESH_CIRCLE = 0.01   # FEM reference mesh size at the hole
 SUB = 0.8            # neural-element subdomain is SUB x SUB, centred on the hole
 SUB_MESH = 0.05      # gives the 64 boundary nodes both networks expect
 XC = YC = OUTER / 2
+
+TESTS = {
+    "bc1": "wavy profiles on both edges (original NOEM test)",
+    "bc2": "left +1, right -1 (original NOEM test)",
+    "bc3": "smooth random profiles",
+    "bc4": "nonzero mean + tilt along y",
+    "bc5": "localised hot spot left, cold spot right",
+    "bc6": "step on left edge, right edge 0",
+}
 
 
 # ---------------------------------------------------------------- helpers
@@ -167,19 +180,39 @@ def make_table(all_results, path):
     return text
 
 
+def make_summary(all_results, path):
+    tags = list(all_results)
+    x = np.arange(len(tags))
+    don = [100 * all_results[t]["NOEM-DeepONet"]["rel"] for t in tags]
+    fno = [100 * all_results[t]["NOEM-FNO"]["rel"] for t in tags]
+    fig, ax = plt.subplots(figsize=(1.9 * len(tags) + 2, 4.5))
+    ax.bar(x - 0.2, don, 0.4, label="NOEM-DeepONet")
+    ax.bar(x + 0.2, fno, 0.4, label="NOEM-FNO")
+    ax.set_xticks(x)
+    ax.set_xticklabels(tags)
+    ax.set_ylabel("Relative L2 error vs FEM (%)")
+    ax.set_yscale("log")
+    ax.legend()
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
 def main():
     don_element.DON_info.initialize(net_name="deeponet.pth", x_len=SUB, y_len=SUB, r=R,
                                     is_zeromean=True)
     fno_element.FNO_info.initialize(net_name="fno.pth", x_len=SUB, y_len=SUB, r=R,
                                     is_zeromean=True)
     all_results = {}
-    for tag in ("bc1", "bc2"):
-        print(f"\n===== {tag} =====")
+    for tag, desc in TESTS.items():
+        print(f"\n===== {tag}: {desc} =====")
         all_results[tag] = run_case(f"single_hole_problem//{tag}.npz")
+        make_figure({tag: all_results[tag]}, OUT + f"comparison_{tag}.png")
 
-    make_figure(all_results, OUT + "comparison_all.png")
+    make_summary(all_results, OUT + "comparison_summary.png")
     print("\n" + make_table(all_results, OUT + "comparison_table.md"))
-    print("\nsaved", OUT + "comparison_all.png", "and", OUT + "comparison_table.md")
+    print("\nsaved per-case figures, comparison_summary.png and comparison_table.md in", OUT)
 
 
 if __name__ == "__main__":
