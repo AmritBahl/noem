@@ -56,6 +56,32 @@ How the FNO element works:
   its energy and derivatives.
 - **Energy:** `E = ½ ∫ |∇T|²` by finite differences on the grid; `q` and `K` come from autograd.
 
+**Training boundary conditions (heat).** The network never sees plate-level loading cases; it is trained on
+boundary data for the *patch outline* (the 64 boundary-node temperatures `g`), drawn fresh at every step:
+
+| Property | Value |
+|---|---|
+| Distribution | zero-mean periodic Gaussian random field around the patch perimeter, kernel `exp(-2 sin²(πd/P) / ℓ²)` with period `P = 4L = 3.2` |
+| Length scale ℓ | chosen at random per sample from {0.1, 0.2, 0.3, 0.5, 1.0} |
+| Amplitude | peak `|g|` drawn uniformly from [0.05, 2.0] |
+| Targets | exact: `T = g @ basis`, from the 64 fine-mesh FEM unit solutions |
+| Volume | batch of 32 new samples per step, 20,000 steps (about 640,000 samples, none stored) |
+| Validation | 256 fixed samples from the same distribution (used only to monitor overfitting) |
+
+**Test boundary conditions (heat).** These are plate-level loadings: temperatures prescribed on the **left and right
+edges** of the 1.6 × 1.6 plate (17 nodes per edge, spacing 0.1), with the top and bottom edges insulated. None are
+used in training, and the patch-boundary values the element sees during the solve are not drawn from the training
+distribution; they come out of the global solution.
+
+| Case | Left edge | Right edge | Source |
+|---|---|---|---|
+| bc1 | wavy profile, values in about [−1.6, 0.4] | wavy profile, values in about [−0.7, 1.7] | paper's repo |
+| bc2 | +1 (constant) | −1 (constant) | paper's repo |
+| bc3 | smooth random: three low sine modes, peak 1.5 (seed 3) | a different smooth random profile of the same kind | ours |
+| bc4 | 2.0 + 0.75 (y − 0.8) (nonzero mean, tilted) | 0.0 + 0.75 (y − 0.8) | ours |
+| bc5 | Gaussian hot spot, peak +2.0 at y = 0.8, width 0.15 | Gaussian cold spot, peak −1.5 at y = 0.4, width 0.15 | ours |
+| bc6 | step: +1 above y = 0.8, −1 below, 0 at the middle node | 0 | ours |
+
 Result against the fine-mesh FEM reference (relative L2 error of the temperature field):
 
 | BC | NOEM, DeepONet (paper) | NOEM, FNO (ours) |
@@ -84,8 +110,40 @@ The element maps the 128 boundary displacements (ux, uy at 64 nodes) to the disp
   matches the full FEM to 0.07–0.16% in displacement, which validates our NOEM assembly and separates framework error
   from FNO error.
 
-Five loading cases (`bc1`–`bc5`: uniaxial pull, fixed grips, pull plus shear, non-uniform pull, bending-like load) are
-scored in displacement and in the von Mises stress around the hole.
+**Training boundary conditions (stress concentration).** Again the network is trained on boundary data for the
+patch outline only, here the 128 displacements `g` (ux, uy at 64 nodes), drawn fresh at every step. Each sample is,
+with equal probability, one of three kinds:
+
+| Kind | Construction |
+|---|---|
+| Random smooth field | independent zero-mean periodic Gaussian random fields for ux and uy (same kernel and ℓ ∈ {0.1, 0.2, 0.3, 0.5, 1.0} as in the heat case), rescaled to a random peak amplitude |
+| Homogeneous deformation | affine field `g = F (x − x_c)` with a random 2 × 2 matrix `F`, the shape a uniform pull, shear or bending produces on the patch outline |
+| Sum of both | the two above added together |
+
+| Property | Value |
+|---|---|
+| Amplitude | peak `|g|` of each term drawn log-uniformly from [0.01, 1] |
+| Rigid-body motion | projected out of every sample (translations and rotation cost no energy) |
+| Targets | exact: `u = (P g) @ basis`, from the 128 fine-mesh FEM unit solutions |
+| Volume | batch of 32 new samples per step, 20,000 steps; validation on 256 fixed samples |
+
+The affine fields are included because the main loading of interest, a far-field pull, produces exactly such a
+linear displacement field on the patch outline, and random smooth fields alone would barely cover it.
+
+**Test boundary conditions (stress concentration).** Plate-level loadings: displacements prescribed on the **left and
+right edges** (17 nodes per edge, spacing 0.1); the top and bottom edges and the hole are traction-free. "Free" means
+that component is not constrained. The load scale is δ = 0.2 (dimensionless; the problem is linear, so the scale is
+arbitrary). None are used in training.
+
+| Case | Left edge | Right edge | What it tests |
+|---|---|---|---|
+| bc1 | ux = 0, uy free (one mid-height node pinned in y) | ux = δ, uy free | uniaxial pull with free lateral contraction (the classical stress-concentration case) |
+| bc2 | ux = 0, uy = 0 | ux = δ, uy = 0 | pull between fixed grips |
+| bc3 | ux = 0, uy = 0 | ux = δ, uy = 0.5 δ | pull plus shear |
+| bc4 | ux = 0, uy = 0 | ux = δ (1 + 0.5 cos(π (y − 0.8) / 0.8)), uy free | non-uniform pull, larger in the middle |
+| bc5 | ux = 0, uy = 0 | ux = 2 δ (y − 0.8) / 0.8, uy free | bending-like loading (tension above, compression below) |
+
+All five are scored in displacement and in the von Mises stress around the hole.
 
 Results: *see `stress_concentration/single_hole_problem/results/comparison_table.md` and the figures next to it.*
 
